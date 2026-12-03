@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 
 namespace EternityII_Solver
 {
-    class Program
+    partial class Program
     {
         // Original value 64 (Blackwood's own machine). This machine has 28
         // logical processors -- kept his own "-1 for us" reservation logic
@@ -76,6 +76,7 @@ namespace EternityII_Solver
                     break;
 
                 Prepare_Pieces_And_Heuristics();
+                Prepare_Flat();
 
                 Util.Log("Solving... ({0:F0}s elapsed)", runClock.Elapsed.TotalSeconds);
 
@@ -89,7 +90,7 @@ namespace EternityII_Solver
                         Stopwatch stopwatch = new Stopwatch();
                         stopwatch.Start();
 
-                        long[] solve_indexes = SolvePuzzle();
+                        long[] solve_indexes = SolvePuzzleFlat();
 
                         int attemptMax = 0;
                         long attemptNodes = 0;
