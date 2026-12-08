@@ -438,6 +438,12 @@ namespace EternityII_Solver
         // paired with a named cross-process mutex (below), held for the same span.
         private static readonly object LabelAndUploadLock = new object();
 
+        // 2026-12-08: a worker saves at every new deepest point >= 246, so going 248 -> 249 -> 250 gives one HoleSolver completion per
+        // depth, and when the extra piece is the one HoleSolver had put there anyway the completed board is the SAME board again
+        // (saved 2-4 times, ~10 s apart, consecutive Base numbers). The SHA-256 of each completed link kept by this process, so a
+        // repeat is dropped instead of saved, logged and uploaded again. Only read and written under LabelAndUploadLock.
+        private static readonly HashSet<string> keptCompletedBoards = new HashSet<string>(StringComparer.Ordinal);
+
         // How long a worker waits for the mutex before giving up on it. A legitimate wait is the other arm's workers
         // queueing one HoleSolver run (at most 60 s) at a time; a holder that is alive but frozen from outside
         // (debugger, WER dump, suspended process) would otherwise block every worker that reaches depth>=246 for good,
@@ -599,6 +605,22 @@ namespace EternityII_Solver
                     string afterMarker = captured.Substring(markerIdx + marker.Length).TrimStart('\r', '\n');
                     int lineEnd = afterMarker.IndexOfAny(new[] { '\r', '\n' });
                     completedLink = (lineEnd >= 0 ? afterMarker.Substring(0, lineEnd) : afterMarker).Trim();
+                    if (completedLink.Length > 0 &&
+                        !keptCompletedBoards.Add(Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(completedLink)))))
+                    {
+                        // The same completed board as one this arm already kept: remove the files this run just wrote and stop
+                        // here, before the completed-links log, the pruning and the Drive upload.
+                        foreach (string f in newFiles)
+                        {
+                            try { System.IO.File.Delete(Path.Combine(saveDir, Path.GetFileName(f))); } catch (Exception) { }
+                        }
+                        if (!string.IsNullOrEmpty(baseboardFilePath))
+                        {
+                            try { System.IO.File.Delete(baseboardFilePath); } catch (Exception) { }
+                        }
+                        Log("DUPLICATE {0}: the same completed board as one this arm saved earlier; not kept and not uploaded.", labelledName ?? ("depth" + maxSolveIndex));
+                        return;
+                    }
                     if (completedLink.Length > 0)
                     {
                         Log("COMPLETED_LINK {0}: {1}", labelledName ?? ("depth" + maxSolveIndex), completedLink);
